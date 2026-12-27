@@ -1,0 +1,260 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>🎰 万能ガチャ管理・同期対応版</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+<style>
+:root{color-scheme:dark;--panel:#17131e;--line:#4e415e;--text:#f7f2ff;--muted:#b9aec8}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#130c1e,#09070d);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:30;background:#0b0910eb;backdrop-filter:blur(12px);border-bottom:1px solid #3b3047;padding:10px}
+.wrap{width:min(960px,100%);margin:auto;padding:10px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 9px}h3{font-size:14px;margin:12px 0 6px}.muted{font-size:11px;color:var(--muted);line-height:1.55}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+label{display:block;font-size:11px;color:#d9cfe5;margin-bottom:4px}input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;background:#0d0b12;color:#fff;border:1px solid #574868;border-radius:11px;padding:10px}
+textarea{min-height:90px;resize:vertical}button{border:0;border-radius:11px;padding:10px 12px;font-weight:800;background:#352944;color:#fff}
+button.primary{background:linear-gradient(135deg,#7752df,#a565ff)}button.ok{background:#27583c}button.danger{background:#672b38}button:disabled{opacity:.45}
+.row{display:flex;gap:7px;flex-wrap:wrap}.row>*{flex:1}.list{display:grid;gap:7px}.item{border:1px solid #463a54;background:#100d15;border-radius:12px;padding:9px}
+.badge{display:inline-block;padding:3px 7px;border-radius:999px;background:#2b2237;font-size:10px;color:#d8c9ed}.status{font-size:11px;padding:7px 9px;border-radius:9px;background:#10151d;color:#cce3f5;margin-top:7px}
+.hidden{display:none!important}.nav{display:flex;gap:6px;overflow:auto;padding-top:8px}.nav button{white-space:nowrap;min-width:max-content}.login{max-width:520px;margin:8vh auto}
+.reward-row,.prize-row{display:grid;grid-template-columns:1.1fr 1.4fr 90px 90px 44px;gap:6px;align-items:end;margin:6px 0;padding:7px;border:1px solid #40364b;border-radius:12px;background:#100d15}
+.deck-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.tabs{display:flex;gap:6px;overflow:auto}.tabs button{white-space:nowrap}
+@media(max-width:680px){.grid,.grid3,.deck-grid{grid-template-columns:1fr}.reward-row,.prize-row{grid-template-columns:1fr}.reward-row button,.prize-row button{width:100%}header{padding-top:max(10px,env(safe-area-inset-top))}}
+
+a{color:#cbb4ff}.note{background:#202537;color:#cce3f5;padding:9px;border-radius:8px;margin:8px 0}.prize-row{grid-template-columns:1.1fr 1.5fr 90px 100px 44px}.prize-row .prizeInfo{grid-column:1/-1}.bad{color:#ffb4b4}.oktext{color:#bcebc9}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #c69aff}button:disabled{cursor:not-allowed}.choice{font-size:12px;color:#cbbbea}input[type=checkbox]{width:auto}details{overflow-wrap:anywhere}@media(max-width:680px){.prize-row{grid-template-columns:1fr}}
+</style></head>
+<body><header><div class="wrap"><h1>🎰 万能ガチャ管理</h1><div class="muted">カード・ペット・アイテムなどの景品を管理します。通常パックとは別の設定です。</div><a href="index.html">← カードパックガチャ管理へ</a></div></header><main class="wrap">
+<section id="loginBox" class="card login"><h2>🔐 教員ログイン</h2><div class="grid"><div><label for="email">メール</label><input id="email" type="email" autocomplete="username"></div><div><label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password"></div></div><button id="loginButton" class="primary" style="width:100%;margin-top:8px">ログイン</button><div id="status" class="status">メインゲームと同じFirebaseへ接続します。</div></section>
+<div id="appBox" class="hidden">
+<section class="card"><div class="row"><button class="primary" id="newButton">＋ 新しい万能ガチャ</button><button id="reloadButton">🔄 設定を再読込</button><button id="logoutButton">ログアウト</button></div><div id="loadStatus" class="status" role="status">データ読込待ち</div><details id="diagnostics"><summary>同期・景品診断</summary><div id="diagnosticList"></div></details></section>
+<section class="card"><h2>🎁 保存済み万能ガチャ</h2><div id="gachaList" class="list"></div></section>
+<section class="card" id="editPanel"><h2 id="editorTitle">新しい万能ガチャ</h2><input id="gachaId" type="hidden">
+<div class="grid3"><div><label for="gachaName">ガチャ名</label><input id="gachaName"></div><div><label for="gachaPrice">1回価格（コイン）</label><input id="gachaPrice" type="number" min="0" step="1" value="100"></div><div><label for="gachaEnabled">有効</label><select id="gachaEnabled"><option value="1">ON</option><option value="0">OFF</option></select></div><div><label for="gachaStart">開始日時</label><input id="gachaStart" type="datetime-local"></div><div><label for="gachaEnd">終了日時</label><input id="gachaEnd" type="datetime-local"></div><div><label for="gachaTen">10連</label><select id="gachaTen"><option value="1">許可</option><option value="0">1連のみ</option></select></div></div>
+<label for="gachaDesc" style="margin-top:8px">説明</label><textarea id="gachaDesc"></textarea>
+<div class="note">抽選は従来どおり景品ごとの相対比率です。同じガチャ内で比率100と50なら、2:1です。0は排出停止です。分割カードは復元できたカードだけが候補になります。Pレア・化身は万能ガチャで明示的に選んだ場合のみ設定できます。</div>
+<details id="legacyRatesBox" class="hidden"><summary>過去のカテゴリ別確率（参照のみ）</summary><div class="muted">以前の管理画面で記録された設定を保持しています。現行のメインゲームでは景品の抽選比率が使われるため、ここでは変更しません。</div><pre id="legacyRates"></pre></details>
+<h3>景品リスト</h3><button id="catalogButton">🔄 景品候補を更新（編集中の設定を維持）</button><div id="prizeRows"></div><button id="addPrizeButton" style="width:100%;margin-top:6px">＋ 景品追加</button><div id="weightsSummary" class="status"></div>
+<div class="row" style="margin-top:10px"><button id="saveButton" class="primary">💾 保存</button><button id="deleteButton" class="danger">このガチャを削除</button></div></section>
+<section class="card"><h2>📦 既存カードパック（参照）</h2><p class="muted">通常パックの編集は上部リンクから行います。ここで設定しても通常パックや所持品は変更されません。</p><div id="packList" class="list"></div></section></div></main><script>
+const firebaseConfig={
+ apiKey:"AIzaSyBpC_YgEG6-T70HwSlB3__MDI70WNsxqiQ",
+ authDomain:"janken-kingdom.firebaseapp.com",
+ projectId:"janken-kingdom",
+ storageBucket:"janken-kingdom.firebasestorage.app",
+ messagingSenderId:"748399805019",
+ appId:"1:748399805019:web:b3d6dc75ccf551bef3357e"
+};
+'use strict';
+const BUILT_INS=[{"id": "santa", "name": "サンタクロース", "rarity": "N"}, {"id": "reindeer", "name": "冬のトナカイ", "rarity": "N"}, {"id": "archer", "name": "アーチャーエルフ", "rarity": "R"}, {"id": "koto", "name": "サンタことちゃん", "rarity": "SR"}, {"id": "bomb", "name": "クリスマスボム", "rarity": "R"}, {"id": "snow", "name": "スノーナイト", "rarity": "UR"}, {"id": "knight", "name": "王国ナイト", "rarity": "N"}, {"id": "mage", "name": "ルーンメイジ", "rarity": "N"}, {"id": "slime", "name": "キングスライム", "rarity": "N"}, {"id": "dragon", "name": "レッドドラゴン", "rarity": "SR"}, {"id": "fairy", "name": "森のフェアリー", "rarity": "R"}, {"id": "goblin", "name": "いたずらゴブリン", "rarity": "R"}, {"id": "wolf", "name": "月夜のウルフ", "rarity": "N"}, {"id": "mimic", "name": "ミミック", "rarity": "R"}, {"id": "ninja", "name": "影ニンジャ", "rarity": "SR"}, {"id": "hero", "name": "キングダムヒーロー", "rarity": "UR"}, {"id": "witch", "name": "夜空のウィッチ", "rarity": "R"}, {"id": "thief", "name": "お宝シーフ", "rarity": "N"}, {"id": "start_rock_1", "name": "はじまりのゴーレム", "rarity": "P"}, {"id": "start_rock_2", "name": "はじまりのシールド", "rarity": "P"}, {"id": "start_scissors_1", "name": "はじまりのブレード", "rarity": "P"}, {"id": "start_scissors_2", "name": "はじまりのニンジャ", "rarity": "P"}, {"id": "start_paper_1", "name": "はじまりのフェアリー", "rarity": "P"}, {"id": "start_paper_2", "name": "はじまりのメイジ", "rarity": "P"}];
+const UNIVERSAL_DOC='__universal_gacha_config_v1', PET_CFG='__pet_market_v3';
+const PET_ITEMS={miracle_blanket:'🧣 奇跡の毛布',study_machine:'🤖 一緒に学ぼうマシン',pet_food_luxury:'🍖 高級メニュー',pet_food_meal:'🍚 ごはんメニュー',pet_food_snack:'🦴 おやつメニュー'};
+const REWARD_TYPES=[
+ ['coin','🪙 コイン'],['card','🃏 カード'],['egg','🥚 卵'],['pet_equipment','🎒 ペット装備'],['pet_consumable','🎁 ペット消費アイテム'],['pet_gem','💎 特定ペットの宝石'],
+ ['ticket_sr','🎟 SR以上確定チケット'],['ticket_sr_under','🎫 SR以下確定チケット'],['kb_ticket','⚔ 漢字バスターズ券'],['kb_premium_ticket','👑 プレミアムバスターズ券'],
+ ['limit_diamond','💠 ダイヤモンド'],['rp_crystal','🔷 RPクリスタル'],['choice_lake','🌊 選択の湖'],['stat_reset','⛲ 選択の泉']
+];
+const NEED_ITEM=new Set(['card','egg','pet_equipment','pet_consumable','pet_gem']), TYPES=new Map(REWARD_TYPES);
+const $=id=>document.getElementById(id);
+let auth,db,cards=[],cardMap=new Map(),petCfg={eggs:[],characters:[],equipmentDefs:[]},gachas=[],packs=[],issues=[],editing=null,baseline=null,loaded=false,busy=false,catalogStats={roots:0,parts:0,broken:0};
+const clone=x=>JSON.parse(JSON.stringify(x));
+const arr=x=>Array.isArray(x)?x:[];
+const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+function stable(x){return Array.isArray(x)?x.map(stable):plain(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x}
+const equal=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
+const str=x=>String(x??'');
+function uniqueId(){return 'ugacha_'+Date.now()+'_'+Math.random().toString(36).slice(2,9)}
+function text(id,s){$(id).textContent=s}
+function notice(s,ok=true){text('loadStatus',s);$('loadStatus').classList.toggle('bad',!ok)}
+function loginStatus(s){text('status',s)}
+function markBusy(v){busy=v;for(const id of ['newButton','reloadButton','saveButton','deleteButton','catalogButton','addPrizeButton'])$(id).disabled=v||(!loaded&&id!=='reloadButton');$('deleteButton').disabled=busy||!loaded||!editing;}
+function option(v,label){const o=document.createElement('option');o.value=str(v);o.textContent=label;return o}
+function elem(tag,textValue,cls){const e=document.createElement(tag);if(textValue!==undefined)e.textContent=textValue;if(cls)e.className=cls;return e}
+function field(label,input){const div=elem('div'),l=elem('label',label);div.append(l,input);return div}
+function snapData(s){return s?.exists?s.data():undefined}
+function candidate(c){return plain(c)&&typeof c.id==='string'&&c.id&&!c.id.startsWith('__cardchunk__')&&!c.__chunkedCard&&!c.__cardChunk&&!c.giftPlaceholder&&typeof c.name==='string'&&c.name.trim()}
+function decodeCards(raw){
+ const roots=raw.filter(c=>c.__cardChunk!==true&&!str(c.id).startsWith('__cardchunk__')),parts=raw.filter(c=>c.__cardChunk===true||str(c.id).startsWith('__cardchunk__'));
+ const byParent=new Map(),known=new Set(roots.map(c=>c.id)),resolved=[],errors=[];
+ for(const p of parts){if(p.__cardChunk!==true||typeof p.parentId!=='string'||!known.has(p.parentId)){errors.push('孤立または不正な分割断片：'+p.id);continue}const group=byParent.get(p.parentId)||[];group.push(p);byParent.set(p.parentId,group)}
+ let broken=0;
+ for(const r of roots){
+  let c=r;
+  if(r.__chunkedCard===true){
+   const n=r.chunkCount,bag=byParent.get(r.id)||[],seen=new Map();
+   let bad=!Number.isSafeInteger(n)||n<1||n>1000||bag.length!==n;
+   for(const p of bag){const i=p.index;if(!Number.isSafeInteger(i)||i<0||i>=n||seen.has(i)||typeof p.chunk!=='string'||!p.chunk)bad=true;else seen.set(i,p.chunk)}
+   if(!bad&&seen.size===n){try{const payload=JSON.parse(Array.from({length:n},(_,i)=>seen.get(i)).join(''));if(!plain(payload)||payload.__cardChunk||payload.__chunkedCard||typeof payload.name!=='string'||!payload.name.trim())bad=true;else c={...payload,id:r.id}}catch(e){bad=true}}
+   if(bad){broken++;errors.push('復元できないカード：'+(r.name||r.id)+'（'+r.id+'、自動削除なし）');continue}
+  }else if(byParent.has(r.id)){errors.push('未分割カードに余分な分割断片：'+r.id);}
+  if(!candidate(c)){broken++;errors.push('不正なカード：'+r.id);continue}
+  resolved.push(c);
+ }
+ return {resolved,errors,stats:{roots:resolved.length,parts:parts.length,broken}};
+}
+function setCatalog(cs,ps){
+ const result=decodeCards(cs.docs.map(d=>({...d.data(),id:d.id})));issues=result.errors.slice();catalogStats=result.stats;
+ const list=[...BUILT_INS,...result.resolved];
+ for(const root of result.resolved){for(const child of arr(root.incarnationAbility?.cards)){if(candidate(child))list.push({...child,incarnationOnly:true,parentId:root.id,cardType:'incarnation'});}}
+ cardMap=new Map();for(const c of list){if(candidate(c)&&!cardMap.has(c.id))cardMap.set(c.id,c)}
+ cards=[...cardMap.values()].filter(c=>c.universalGachaAllowed!==false);
+ petCfg={eggs:[],characters:[],equipmentDefs:[],...(snapData(ps)||{})};
+ renderDiagnostics();
+}
+function optionsFor(type){
+ if(type==='card')return cards.map(c=>[c.id,(c.rarity||'N')+'｜'+c.name+(c.incarnationOnly?'（化身）':'')]);
+ if(type==='egg')return arr(petCfg.eggs).map(c=>[c.id,c.name||c.id]);
+ if(type==='pet_equipment')return arr(petCfg.equipmentDefs).map(c=>[c.id,c.name||c.id]);
+ if(type==='pet_gem')return arr(petCfg.characters).map(c=>[c.id,(c.name||c.id)+'の宝石']);
+ if(type==='pet_consumable')return Object.entries(PET_ITEMS);
+ return [];
+}
+function validity(p){
+ if(!TYPES.has(p.type))return '旧形式／本編未対応の景品';
+ if(!Number.isFinite(Number(p.weight))||Number(p.weight)<0)return '比率が不正';
+ if(NEED_ITEM.has(p.type)&&!optionsFor(p.type).some(([id])=>str(id)===str(p.itemId)))return p.type==='card'&&cardMap.get(str(p.itemId))?.universalGachaAllowed===false?'万能ガチャ排出停止カード':'景品が現在の一覧に存在しません';
+ return '';
+}
+function renderDiagnostics(){
+ const root=$('diagnosticList');root.replaceChildren(elem('p','正常カード：'+catalogStats.roots+'件／除外した分割断片：'+catalogStats.parts+'件／復元不能：'+catalogStats.broken+'件'));
+ for(const issue of issues)root.append(elem('p',issue,'bad'));
+ for(const g of gachas)for(const p of arr(g.prizes)){const err=validity(p);if(err)root.append(elem('p',str(g.name)+'：'+(str(p.itemId)||str(p.type))+' — '+err+'（設定は保持）','bad'));}
+}
+function formState(){return JSON.stringify(readForm(false));}
+function isDirty(){try{return baseline!==null&&baseline!==formState()}catch{return true}}
+function allowDiscard(){return !isDirty()||confirm('編集中の変更は保存されていません。破棄してよろしいですか？')}
+function populateSelect(select,chosen,filter=''){
+ select.replaceChildren(option('','選択してください'));
+ const query=filter.toLocaleLowerCase('ja'),type=select.closest('.prize-row').querySelector('.rwType').value;
+ for(const [id,n] of optionsFor(type)){if((str(id)+' '+str(n)).toLocaleLowerCase('ja').includes(query)||str(id)===chosen)select.append(option(id,n))}
+ if(chosen&&![...select.options].some(x=>x.value===chosen))select.append(option(chosen,'⚠ 現在候補にない：'+chosen));
+ select.value=chosen;
+}
+function readRow(row){
+ const type=row.querySelector('.rwType').value, itemId=NEED_ITEM.has(type)||!TYPES.has(type)?row.querySelector('.rwManualId').value.trim():'';
+ const q=row.querySelector('.rwQty'),w=row.querySelector('.rwWeight');
+ return {...row._original,type,itemId,qty:q.value===''?null:Number(q.value),weight:w.value===''?null:Number(w.value)};
+}
+function markRow(row){
+ const p=readRow(row),err=validity(p);
+ row.querySelector('.prizeInfo').textContent=err?'⚠ '+err+'（既存設定ならそのまま保持できます）':'';
+}
+function updateWeights(){
+ let active=0,weight=0,excluded=0;
+ for(const row of $('prizeRows').querySelectorAll('.prize-row')){markRow(row);const p=readRow(row);if(Number(p.weight)>0){if(validity(p))excluded++;else{active++;weight+=p.weight}}}
+ text('weightsSummary','有効景品 '+active+'種／抽選比率合計 '+weight+(excluded?'／設定上の問題 '+excluded+'種（本編で除外または未対応）':''));
+}
+function addPrize(original={type:'coin',itemId:'',qty:1,weight:1}){
+ const row=elem('div',undefined,'prize-row');row._original=clone(original);
+ const type=elem('select',undefined,'rwType');for(const [id,n] of REWARD_TYPES)type.append(option(id,n));
+ if(original.type&&!TYPES.has(original.type))type.append(option(original.type,'⚠ 旧形式 '+original.type));type.value=original.type||'coin';
+ const itemWrap=elem('div',undefined,'rwItemWrap'),search=elem('input',undefined,'rwSearch'),select=elem('select',undefined,'rwItem'),manual=elem('input',undefined,'rwManualId');
+ search.type='search';search.placeholder='名前・IDで検索';select.setAttribute('aria-label','対象');manual.placeholder='対象ID';manual.value=str(original.itemId);
+ itemWrap.append(field('景品を検索',search),field('対象',select));const details=elem('details');details.append(elem('summary','選べないときはIDを入力'),manual);itemWrap.append(details);
+ const qty=elem('input',undefined,'rwQty');qty.type='number';qty.min='1';qty.step='1';qty.value=original.qty??1;
+ const weight=elem('input',undefined,'rwWeight');weight.type='number';weight.min='0';weight.step='any';weight.value=original.weight??(editing&&arr(editing.prizes).some(x=>equal(x,original))?0:1);
+ const remove=elem('button','✕','danger');remove.type='button';remove.setAttribute('aria-label','景品を削除');
+ const info=elem('div','', 'prizeInfo bad');
+ row.append(field('種類',type),itemWrap,field('個数',qty),field('抽選比率',weight),remove,info);$('prizeRows').append(row);
+ function refreshItem(){itemWrap.classList.toggle('hidden',!NEED_ITEM.has(type.value)&&TYPES.has(type.value));populateSelect(select,manual.value,search.value)}
+ type.onchange=()=>{manual.value='';search.value='';refreshItem();updateWeights()};search.oninput=refreshItem;
+ select.onchange=()=>{manual.value=select.value;updateWeights()};
+ manual.oninput=()=>{populateSelect(select,manual.value,search.value);updateWeights()};qty.oninput=weight.oninput=updateWeights;
+ remove.onclick=()=>{row.remove();updateWeights()};refreshItem();updateWeights();
+}
+function readForm(strict=true){
+ const rows=[...$('prizeRows').querySelectorAll('.prize-row')],prizes=rows.map(readRow);
+ const g={...(editing||{}),id:$('gachaId').value,name:$('gachaName').value.trim(),price:$('gachaPrice').value===''?null:Number($('gachaPrice').value),enabled:$('gachaEnabled').value==='1',startAt:$('gachaStart').value,endAt:$('gachaEnd').value,allowTen:$('gachaTen').value==='1',desc:$('gachaDesc').value,prizes};
+ if(editing){for(const k of ['startAt','endAt']){const parsed=typeof editing[k]==='string'?editing[k].slice(0,16):'';if(g[k]===parsed&&Object.hasOwn(editing,k))g[k]=editing[k]}}
+ if(!strict)return g;
+ if(!g.name)throw Error('ガチャ名を入力してください');if(g.price===null||!Number.isSafeInteger(g.price)||g.price<0)throw Error('価格は0以上の整数にしてください');
+ if(g.startAt&&g.endAt&&new Date(g.startAt)>=new Date(g.endAt))throw Error('終了日時は開始日時より後にしてください');
+ if(!prizes.length)throw Error('景品を1つ以上設定してください');
+ let good=0;
+ for(const [i,p] of prizes.entries()){
+  if(p.qty===null||!Number.isSafeInteger(p.qty)||p.qty<1)throw Error('景品'+(i+1)+'：個数は1以上の整数にしてください');
+  if(p.weight===null||!Number.isFinite(p.weight)||p.weight<0)throw Error('景品'+(i+1)+'：抽選比率は0以上にしてください');
+  const err=validity(p);
+  if(err){const old=rows[i]._original;if(!editing||!arr(editing.prizes).some(x=>equal(x,old))||p.type!==old.type||str(p.itemId)!==str(old.itemId)||Number(p.weight)>(Number(old.weight)||0))throw Error('景品'+(i+1)+'：'+err+'。候補を更新・選択してください');}
+  else if(p.weight>0)good++;
+ }
+ if(!good&&g.enabled)throw Error('有効な景品を1つ以上設定してください（休止する場合はOFF）');
+ return g;
+}
+function selectGacha(g=null){
+ editing=g?clone(g):null;
+ $('editorTitle').textContent=g?'万能ガチャを編集':'新しい万能ガチャ';$('gachaId').value=g?.id||'';$('gachaName').value=g?.name||'';$('gachaPrice').value=g?.price??(g?0:100);$('gachaEnabled').value=g?.enabled===false?'0':'1';
+ $('gachaStart').value=str(g?.startAt).slice(0,16);$('gachaEnd').value=str(g?.endAt).slice(0,16);$('gachaTen').value=g?.allowTen===false?'0':'1';$('gachaDesc').value=g?.desc??'';
+ $('legacyRatesBox').classList.toggle('hidden',!g?.rarityRates);text('legacyRates',JSON.stringify(g?.rarityRates||{},null,2));
+ $('prizeRows').replaceChildren();for(const p of arr(g?.prizes))addPrize(p);if(!arr(g?.prizes).length)addPrize();
+ baseline=formState();markBusy(false);updateWeights();
+}
+function renderGachas(){
+ const box=$('gachaList');box.replaceChildren();
+ for(const g of gachas){const card=elem('div',undefined,'item'),heading=elem('b',str(g.name||g.id)),status=elem('span',g.enabled===false?'OFF':'ON','badge'),info=elem('div','🪙 '+str(g.price||0)+' / 景品 '+arr(g.prizes).length+'種','muted'),desc=elem('p',str(g.desc||''),'muted'),b=elem('button','編集');
+ b.dataset.gachaId=str(g.id);b.onclick=()=>{if(allowDiscard()){selectGacha(g);$('editPanel').scrollIntoView({block:'start'})}};card.append(heading,status,info,desc,b);box.append(card)}
+ if(!gachas.length)box.append(elem('div','万能ガチャの登録はありません','muted'));
+}
+function renderPacks(){const box=$('packList');box.replaceChildren();for(const p of packs){const row=elem('div',undefined,'item');row.append(elem('b','📦 '+str(p.name||p.id)),elem('div','🪙 '+str(p.price??100),'muted'));box.append(row)}}
+async function fetchCatalog(){const [cs,ps]=await Promise.all([db.collection('cards').get({source:'server'}),db.collection('packs').doc(PET_CFG).get({source:'server'})]);setCatalog(cs,ps)}
+async function loadAll(discard=false){
+ if(busy||(!discard&&!allowDiscard()))return;
+ markBusy(true);
+ try{
+  const [_,gs,ps,m]=await Promise.all([fetchCatalog(),db.collection('packs').doc(UNIVERSAL_DOC).get({source:'server'}),db.collection('packs').where('isCustom','==',true).get({source:'server'}),db.collection('packs').doc('all_mix').get({source:'server'})]);
+  const data=snapData(gs);if(data&&Object.hasOwn(data,'gachas')&&!Array.isArray(data.gachas))throw Error('万能ガチャ設定の形式が不正です。更新は行いません。');
+  gachas=arr(data?.gachas);if(gachas.some(g=>!plain(g)||typeof g.id!=='string'||!g.id||!Array.isArray(g.prizes))||new Set(gachas.map(g=>g.id)).size!==gachas.length)throw Error('万能ガチャのIDが不正です。更新は行いません。');
+  packs=ps.docs.map(d=>({...d.data(),id:d.id})).filter(p=>!p.id.startsWith('__')&&(p.name||p.attrs||p.price!=null));
+  if(m.exists&&!packs.some(p=>p.id==='all_mix'))packs.unshift({...m.data(),id:'all_mix',name:m.data()?.name||'キングダム常設ミックス'});
+  loaded=true;renderGachas();renderPacks();renderDiagnostics();selectGacha(gachas.find(g=>g.id===editing?.id)||null);
+  notice('✅ 正常カード '+catalogStats.roots+'枚（分割断片除外 '+catalogStats.parts+'件）／万能ガチャ '+gachas.length+'件');
+ }catch(e){loaded=false;notice('読み込み失敗：'+e.message,false)}finally{markBusy(false)}
+}
+async function refreshPrizeCatalog(){
+ if(busy||!loaded)return;markBusy(true);
+ try{await fetchCatalog();for(const row of $('prizeRows').querySelectorAll('.prize-row')){populateSelect(row.querySelector('.rwItem'),row.querySelector('.rwManualId').value,row.querySelector('.rwSearch').value)}updateWeights();notice('✅ 景品候補を更新しました。編集中の内容はそのままです。')}catch(e){notice('候補更新失敗：'+e.message,false)}finally{markBusy(false)}
+}
+async function transactGacha(id,newData,prior){
+ if(!auth?.currentUser||auth.currentUser.isAnonymous)throw Error('教員ログインが必要です');
+ const ref=db.collection('packs').doc(UNIVERSAL_DOC);
+ await db.runTransaction(async tx=>{
+  const snap=await tx.get(ref),data=snapData(snap)||{};
+  if(Object.hasOwn(data,'gachas')&&!Array.isArray(data.gachas))throw Error('設定形式が変わりました。再読込してください。');
+  const list=arr(data.gachas).slice(),positions=list.map((x,i)=>x?.id===id?i:-1).filter(i=>i>=0);
+  if(positions.length>1||(!prior&&positions.length)||(prior&&(positions.length!==1||!equal(list[positions[0]],prior))))throw Error('他の画面で設定が変更されました。再読込してください。');
+  if(newData){if(positions.length)list[positions[0]]=newData;else list.push(newData);}else list.splice(positions[0],1);
+  tx.set(ref,{...(!snap.exists?{id:UNIVERSAL_DOC,isCustom:false}:{}),gachas:list,updatedAt:Date.now()},{merge:true});
+ });
+}
+async function saveGacha(){
+ if(!loaded||busy)return;markBusy(true);
+ try{
+  await fetchCatalog();
+  const g=readForm(true),prior=editing?clone(editing):null;g.id=g.id||uniqueId();g.updatedAt=Date.now();
+  if(!confirm('「'+g.name+'」の万能ガチャ設定を保存します。通常パックやカード本体、所持品には変更を加えません。'))return;
+  await transactGacha(g.id,g,prior);
+  editing=g;baseline=formState();markBusy(false);await loadAll(true);if(loaded)notice('✅ 万能ガチャを保存しました。');
+ }catch(e){notice('保存しませんでした：'+e.message,false)}finally{markBusy(false)}
+}
+async function deleteGacha(){
+ if(!editing||busy||!loaded||!confirm('「'+editing.name+'」の万能ガチャ設定だけを削除しますか？景品カード・所持品は削除しません。'))return;
+ markBusy(true);
+ try{await transactGacha(editing.id,null,editing);editing=null;baseline=null;markBusy(false);await loadAll(true);if(loaded)notice('✅ 万能ガチャ設定を削除しました。')}catch(e){notice('削除しませんでした：'+e.message,false)}finally{markBusy(false)}
+}
+function showApp(u){
+ if(!u||u.isAnonymous){$('appBox').classList.add('hidden');$('loginBox').classList.remove('hidden');loaded=false;return;}
+ $('loginBox').classList.add('hidden');$('appBox').classList.remove('hidden');if(!busy&&!loaded)loadAll(true);
+}
+async function login(){try{if(!$('email').value.trim()||!$('password').value)throw Error('メールとパスワードを入力してください');const {user}=await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);if(user?.isAnonymous)throw Error('教員ログインが必要です');$('password').value='';showApp(user)}catch(e){loginStatus('ログイン失敗：'+e.message)}}
+document.addEventListener('DOMContentLoaded',()=>{
+ try{firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();auth.onAuthStateChanged(showApp);}catch(e){loginStatus('接続失敗：'+e.message)}
+ $('loginButton').onclick=login;$('password').onkeydown=e=>{if(e.key==='Enter')login()};
+ $('logoutButton').onclick=async()=>{if(allowDiscard()){await auth.signOut();editing=null;baseline=null;location.reload()}};
+ $('newButton').onclick=()=>{if(loaded&&allowDiscard())selectGacha()};
+ $('reloadButton').onclick=()=>loadAll();
+ $('catalogButton').onclick=refreshPrizeCatalog;
+ $('addPrizeButton').onclick=()=>addPrize();
+ $('saveButton').onclick=saveGacha;
+ $('deleteButton').onclick=deleteGacha;
+ window.addEventListener('beforeunload',e=>{if(isDirty()){e.preventDefault();e.returnValue=''}});
+});
+
+</script></body></html>
